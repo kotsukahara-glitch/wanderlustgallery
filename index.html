@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wanderlust Gallery | 世界の絶景フォトアーカイブ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
+  <!-- 画像認識エンジン -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- メニューバー -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#" class="logo" id="logo-home">
+        <span class="logo-icon">✦</span>
+        <span class="logo-text">Wanderlust Gallery</span>
+      </a>
+      <nav class="header-nav">
+        <span id="stream-badge" class="stream-badge">世界中の風景を探索中</span>
+        <button id="fav-filter-btn" class="btn-outline">
+          <span class="heart-icon">♥</span>
+          <span>お気に入り (<span id="fav-count">0</span>)</span>
+        </button>
+        <button id="theme-toggle" class="icon-btn" aria-label="テーマ切り替え" title="ダーク/ライトモード切替">
+          <svg id="sun-icon" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg id="moon-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ホーム画面（風景背景 + 分割検索バー） -->
+  <section class="hero">
+    <div class="hero-bg"></div>
+    <div class="hero-overlay"></div>
+    <div class="container hero-content">
+      <p class="hero-subtitle">DISCOVER THE WORLD'S SCENERY</p>
+      <h1 class="hero-title">まだ見ぬ世界の絶景へ</h1>
+
+      <form id="hero-search-form" class="split-search-bar" autocomplete="off">
+        <div class="search-field location-field-wrap">
+          <label for="location-input">エリア・国名</label>
+          <input 
+            type="text" 
+            id="location-input" 
+            placeholder="どこへ行きますか？（例: パリ, フランス, 東京）"
+            autocomplete="off"
+          >
+          <!-- 入力時に文字数が少ない順・有名順で表示されるサジェストリスト -->
+          <ul id="location-suggestions" class="suggest-dropdown hidden" role="listbox"></ul>
+        </div>
+
+        <div class="search-divider"></div>
+
+        <div class="search-field">
+          <label for="attribute-input">キーワード・風景</label>
+          <input 
+            type="text" 
+            id="attribute-input" 
+            list="attribute-options"
+            placeholder="すべての風景（例: 建物, 海, 山, 森林, 夜景）"
+          >
+          <datalist id="attribute-options">
+            <option value="建物">
+            <option value="都市">
+            <option value="海・水辺">
+            <option value="山・自然">
+            <option value="砂漠・荒野">
+            <option value="森林・緑地">
+            <option value="雪・氷">
+            <option value="歴史・建築">
+            <option value="空・夜景">
+          </datalist>
+        </div>
+
+        <button type="submit" id="search-submit-btn" class="btn-search">探す</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ギャラリーセクション -->
+  <main id="gallery-section" class="container main-content">
+    
+    <div class="results-bar">
+      <div class="status-left">
+        <strong id="area-label">世界中の風景</strong>
+        <span id="results-count" class="count-text">0 枚</span>
+      </div>
+      <div class="status-right">
+        <span id="fetch-progress" class="fetch-progress"></span>
+        <button id="reset-all-btn" class="text-btn hidden">条件をクリア</button>
+      </div>
+    </div>
+
+    <div id="gallery-grid" class="gallery-grid"></div>
+
+    <div id="empty-state" class="empty-state hidden">
+      <div class="empty-icon">🌍</div>
+      <h3 id="empty-title">風景を探しています...</h3>
+      <p id="empty-desc">条件に合う写真が見つかり次第、こちらに表示されます。</p>
+    </div>
+
+    <nav id="pagination" class="pagination" aria-label="ページ送り"></nav>
+
+  </main>
+
+  <!-- ライトボックス（拡大モーダル） -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-backdrop"></div>
+    <button id="lightbox-close" class="lightbox-close" aria-label="閉じる">✕</button>
+    <button id="lightbox-prev" class="lightbox-nav prev" aria-label="前の写真">‹</button>
+    <button id="lightbox-next" class="lightbox-nav next" aria-label="次の写真">›</button>
+    
+    <div class="lightbox-container">
+      <div class="lightbox-image-wrapper">
+        <img id="lightbox-img" src="" alt="">
+      </div>
+      <div class="lightbox-info">
+        <div class="lightbox-meta">
+          <span id="lightbox-coords" class="location-badge"></span>
+          <button id="lightbox-fav-btn" class="fav-toggle-btn">
+            <span class="heart">♥</span> <span id="lightbox-fav-text">お気に入り</span>
+          </button>
+        </div>
+        <h2 id="lightbox-title"></h2>
+        <div id="lightbox-attrs" class="lightbox-attrs"></div>
+        <div class="lightbox-details">
+          <div class="detail-item">
+            <span class="detail-label">エリア</span>
+            <span id="lightbox-region" class="detail-value"></span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">撮影地点</span>
+            <span id="lightbox-exact-coord" class="detail-value"></span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">地図</span>
+            <a id="lightbox-gmap" href="#" target="_blank" rel="noopener" class="map-link">Googleマップで見る ↗</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer class="site-footer">
+    <div class="container">
+      <p class="footer-logo">✦ Wanderlust Gallery</p>
+      <p class="footer-copy">&copy; 2026 Wanderlust Gallery. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
