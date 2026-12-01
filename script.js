@@ -1809,3 +1809,121 @@ applyTheme();
 favCountSpan.textContent = state.favorites.length;
 initAIModel();
 startGlobalAutoStream();
+// =========================================
+// Google Analytics アクセス解析の注意書き（画面右下）
+// =========================================
+(function initAnalyticsNotice() {
+  if (document.getElementById("ga-privacy-notice")) return;
+
+  const style = document.createElement("style");
+  style.textContent = `
+    #ga-privacy-notice {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      z-index: 900;
+      max-width: 340px;
+      padding: 7px 11px;
+      border-radius: 8px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: rgba(30, 41, 59, 0.82);
+      background: rgba(255, 255, 255, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    [data-theme="dark"] #ga-privacy-notice {
+      color: rgba(226, 232, 240, 0.82);
+      background: rgba(15, 23, 42, 0.8);
+      border-color: rgba(148, 163, 184, 0.22);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    }
+    #ga-privacy-notice a {
+      color: inherit;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      white-space: nowrap;
+      opacity: 0.9;
+    }
+    #ga-privacy-notice a:hover {
+      opacity: 1;
+    }
+    #ga-privacy-close {
+      background: none;
+      border: none;
+      color: inherit;
+      opacity: 0.55;
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1;
+      padding: 2px 4px;
+      flex-shrink: 0;
+    }
+    #ga-privacy-close:hover {
+      opacity: 1;
+    }
+    #ga-privacy-notice.minimized {
+      padding: 4px 9px;
+      opacity: 0.72;
+      cursor: pointer;
+    }
+    #ga-privacy-notice.minimized:hover {
+      opacity: 1;
+    }
+    @media (max-width: 600px) {
+      #ga-privacy-notice {
+        right: 10px;
+        bottom: 10px;
+        max-width: calc(100vw - 20px);
+        font-size: 10px;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+
+  const box = document.createElement("aside");
+  box.id = "ga-privacy-notice";
+  box.setAttribute("aria-label", "アクセス解析に関するお知らせ");
+
+  const renderExpanded = () => {
+    box.classList.remove("minimized");
+    box.innerHTML = `
+      <span>
+        当サイトではアクセス解析のため Google アナリティクス（Cookie）を使用しています。個人は特定されません。
+        <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">詳細 ↗</a>
+      </span>
+      <button id="ga-privacy-close" type="button" aria-label="注意書きを折りたたむ" title="小さくする">×</button>
+    `;
+    box.querySelector("#ga-privacy-close").addEventListener("click", (e) => {
+      e.stopPropagation();
+      sessionStorage.setItem("ga_notice_minimized", "1");
+      renderMinimized();
+    });
+  };
+
+  const renderMinimized = () => {
+    box.classList.add("minimized");
+    box.innerHTML = `<span>アクセス解析について</span>`;
+  };
+
+  box.addEventListener("click", () => {
+    if (box.classList.contains("minimized")) {
+      sessionStorage.removeItem("ga_notice_minimized");
+      renderExpanded();
+    }
+  });
+
+  if (sessionStorage.getItem("ga_notice_minimized") === "1") {
+    renderMinimized();
+  } else {
+    renderExpanded();
+  }
+
+  document.body.appendChild(box);
+})();
