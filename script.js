@@ -2,16 +2,47 @@
 // 定数・風景カテゴリ基準・世界のシード座標
 // =========================================
 const ITEMS_PER_PAGE = 30;
+const AUTO_SEARCH_DELAY_MS = 650;
 
+// 誤爆しにくい厳選キーワード（単語境界マッチングで判定）
 const BASE_CATEGORY_RULES = {
-  "都市": ["city", "urban", "downtown", "skyscraper", "street", "bridge", "tower", "building", "metropolis", "town", "plaza", "station", "harbor", "port", "pier", "viaduct", "skyline", "architecture"],
-  "海・水辺": ["seashore", "coast", "ocean", "sea", "beach", "lake", "river", "waterfall", "lagoon", "bay", "island", "coral", "boat", "ship", "sandbar", "promontory", "cliff", "water", "fjord", "harbour"],
-  "山・自然": ["alp", "mountain", "valley", "volcano", "peak", "hill", "canyon", "ridge", "glacier", "rock", "plateau", "highland", "mount", "landscape", "nature"],
-  "砂漠・荒野": ["desert", "dune", "sand", "arid", "mesa", "butte", "badlands", "steppe", "savanna"],
-  "森林・緑地": ["forest", "woodland", "jungle", "rainforest", "tree", "park", "meadow", "grassland", "garden", "grove", "foliage", "woods"],
-  "雪・氷": ["snow", "ice", "glacier", "winter", "frost", "arctic", "tundra", "ski", "frozen", "iceberg"],
-  "歴史・建築": ["castle", "palace", "church", "cathedral", "temple", "shrine", "mosque", "ruins", "monument", "fortress", "monastery", "arch", "dome", "museum", "historic", "heritage"],
-  "空・夜景": ["night", "sunset", "sunrise", "aurora", "sky", "star", "twilight", "dusk", "dawn", "cloud", "illuminated", "neon", "milky way"]
+  "都市": [
+    "city", "cities", "urban", "downtown", "skyscraper", "skyscrapers", "street", "streets",
+    "avenue", "boulevard", "metropolis", "townscape", "cityscape", "plaza", "square",
+    "station", "harbor", "harbour", "port", "pier", "skyline", "district", "neighborhood"
+  ],
+  "海・水辺": [
+    "seashore", "seaside", "coast", "coastal", "coastline", "ocean", "sea", "beach", "beaches",
+    "lake", "lakes", "lakeside", "river", "rivers", "riverside", "waterfall", "waterfalls",
+    "lagoon", "bay", "island", "islands", "coral", "fjord", "strait", "canal", "pond", "harbor", "harbour"
+  ],
+  "山・自然": [
+    "alp", "alps", "alpine", "mountain", "mountains", "mount", "valley", "valleys", "volcano",
+    "peak", "peaks", "summit", "canyon", "gorge", "ridge", "cliff", "cliffs", "plateau",
+    "highland", "highlands", "hill", "hills", "mountainous", "rock formation"
+  ],
+  "砂漠・荒野": [
+    "desert", "deserts", "dune", "dunes", "sand dune", "arid", "mesa", "butte", "badlands",
+    "steppe", "savanna", "oasis", "canyonlands", "wadi"
+  ],
+  "森林・緑地": [
+    "forest", "forests", "woodland", "woods", "jungle", "rainforest", "tree", "trees",
+    "park", "parks", "meadow", "grassland", "garden", "gardens", "grove", "foliage", "botanical"
+  ],
+  "雪・氷": [
+    "snow", "snowy", "snowfall", "snow-covered", "ice", "icy", "glacier", "glaciers",
+    "winter", "frost", "arctic", "antarctic", "tundra", "ski", "skiing", "frozen", "iceberg"
+  ],
+  "歴史・建築": [
+    "castle", "castles", "palace", "palaces", "church", "churches", "cathedral", "temple", "temples",
+    "shrine", "shrines", "mosque", "ruins", "monument", "fortress", "citadel", "monastery",
+    "basilica", "pagoda", "historic", "historical", "heritage", "architecture", "bridge", "tower"
+  ],
+  "空・夜景": [
+    "night", "nightscape", "nighttime", "sunset", "sunrise", "aurora", "northern lights",
+    "starry", "stars", "milky way", "twilight", "dusk", "dawn", "illuminated", "illumination",
+    "neon", "evening", "afterglow", "rainbow"
+  ]
 };
 
 // 位置情報を持たない風景・景観・季節単語の英語展開補助
@@ -108,6 +139,28 @@ const WORLD_SEED_POINTS = [
   { name: "ニュージーランド", lat: -45.0312, lon: 168.6626 },
   { name: "トルコ・イスタンブール", lat: 41.0082, lon: 28.9784 }
 ];
+
+// =========================================
+// 単語境界・正規表現キャッシュヘルパー（誤爆防止）
+// =========================================
+const wordRegexCache = new Map();
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesStrictKeyword(textLower, keywordLower) {
+  if (!textLower || !keywordLower) return false;
+  if (/^[a-z0-9\s'-]+$/i.test(keywordLower)) {
+    let rx = wordRegexCache.get(keywordLower);
+    if (!rx) {
+      rx = new RegExp(`\\b${escapeRegExp(keywordLower)}\\b`, "i");
+      wordRegexCache.set(keywordLower, rx);
+    }
+    return rx.test(textLower);
+  }
+  return textLower.includes(keywordLower);
+}
 
 // =========================================
 // 非英語タイトル判定＆双方向自動翻訳
@@ -323,15 +376,6 @@ async function resolveSceneryLexicon(rawQuery) {
   };
   dynamicConceptCache.set(cacheKey, result);
   return result;
-}
-
-function textMatchesToken(corpusLower, tokenLower) {
-  if (!tokenLower) return false;
-  if (/^[a-z0-9]{1,4}$/.test(tokenLower)) {
-    const regex = new RegExp(`\\b${tokenLower}\\b`, "i");
-    return regex.test(corpusLower);
-  }
-  return corpusLower.includes(tokenLower);
 }
 
 // =========================================
@@ -551,6 +595,8 @@ let streamTimer = null;
 let searchSessionId = 0;
 let attrReevalSessionId = 0;
 let isComposingIME = false;
+let justFinishedComposition = false;
+let autoSearchDebounceTimer = null;
 
 // =========================================
 // DOM要素取得
@@ -622,6 +668,30 @@ const lightboxFavText = document.getElementById("lightbox-fav-text");
 })();
 
 // =========================================
+// 入力完了時の自動検索スケジューラ
+// =========================================
+function cancelAutoSearch() {
+  if (autoSearchDebounceTimer) {
+    clearTimeout(autoSearchDebounceTimer);
+    autoSearchDebounceTimer = null;
+  }
+}
+
+function scheduleAutoSearch(delay = AUTO_SEARCH_DELAY_MS) {
+  cancelAutoSearch();
+  autoSearchDebounceTimer = setTimeout(() => {
+    autoSearchDebounceTimer = null;
+    if (isComposingIME) return;
+
+    const newLoc = locationInput.value.trim();
+    const newAttr = attributeInput.value.trim();
+    if (newLoc === state.locationQuery && newAttr === state.attrQuery) return;
+
+    executeSearch({ autoScroll: false, keepSuggestions: true });
+  }, delay);
+}
+
+// =========================================
 // 地名オートコンプリート
 // =========================================
 let suggestAbortController = null;
@@ -656,8 +726,10 @@ function renderSuggestions(items) {
     `;
     li.addEventListener("mousedown", (e) => {
       e.preventDefault();
+      cancelAutoSearch();
       locationInput.value = item.name;
       hideSuggestions();
+      executeSearch({ autoScroll: true });
     });
     suggestDropdown.appendChild(li);
   });
@@ -733,7 +805,7 @@ async function updateLocationSuggestions(rawInput) {
       .filter(Boolean);
 
     const merged = sortSuggestionsByLengthAndFame([...localMatches, ...apiItems], q).slice(0, 8);
-    if (locationInput.value.trim() === q) {
+    if (locationInput.value.trim() === q && document.activeElement === locationInput) {
       renderSuggestions(merged);
     }
   } catch (err) {}
@@ -744,11 +816,21 @@ locationInput.addEventListener("input", () => {
   const val = locationInput.value;
   if (val.trim() === "") {
     hideSuggestions();
-    return;
+  } else {
+    suggestDebounceTimer = setTimeout(() => {
+      updateLocationSuggestions(val);
+    }, 120);
   }
-  suggestDebounceTimer = setTimeout(() => {
-    updateLocationSuggestions(val);
-  }, 120);
+
+  if (!isComposingIME) {
+    scheduleAutoSearch();
+  }
+});
+
+attributeInput.addEventListener("input", () => {
+  if (!isComposingIME) {
+    scheduleAutoSearch();
+  }
 });
 
 locationInput.addEventListener("blur", () => {
@@ -767,10 +849,12 @@ locationInput.addEventListener("keydown", (e) => {
     e.preventDefault();
     activeSuggestIndex = (activeSuggestIndex - 1 + items.length) % items.length;
     items.forEach((el, i) => el.classList.toggle("active", i === activeSuggestIndex));
-  } else if (e.key === "Enter" && activeSuggestIndex >= 0) {
+  } else if (e.key === "Enter" && activeSuggestIndex >= 0 && !isComposingIME) {
     e.preventDefault();
+    cancelAutoSearch();
     locationInput.value = currentSuggestions[activeSuggestIndex].name;
     hideSuggestions();
+    executeSearch({ autoScroll: true });
   } else if (e.key === "Escape") {
     hideSuggestions();
   }
@@ -816,25 +900,48 @@ function toggleFavorite(id, event) {
 }
 
 // =========================================
-// 風景AI分類・再判定エンジン
+// 高精度・重み付き風景AI分類＆再判定エンジン
 // =========================================
 async function initAIModel() {
   try {
     if (typeof mobilenet === "undefined") return;
-    aiModel = await mobilenet.load({ version: 2, alpha: 0.5 });
+    // alpha: 1.0 のフル精度モデルを使用して風景認識精度を向上
+    aiModel = await mobilenet.load({ version: 2, alpha: 1.0 });
     processAIQueue();
     if (state.attrQuery) reevaluateAllPhotosForAttribute(state.attrQuery);
   } catch (err) {}
 }
 
-function quickPredictAttributes(title, categories) {
-  const detected = new Set();
-  const text = `${title} ${categories}`.toLowerCase();
+/**
+ * タイトル（重み3）・詳細カテゴリ（重み2）・解説文（重み1）を単語境界付きで採点し、
+ * 確からしい風景タグだけを信頼度順に返す（強制「山・自然」付与は廃止）
+ */
+function scoreMetadataAttributes(title, categories, description = "") {
+  const tLower = (title || "").toLowerCase();
+  const cLower = (categories || "").toLowerCase();
+  const dLower = (description || "").toLowerCase();
+
+  const scores = new Map();
+
   for (const [attr, keywords] of Object.entries(BASE_CATEGORY_RULES)) {
-    if (keywords.some(kw => text.includes(kw))) detected.add(attr);
+    let score = 0;
+    for (const kw of keywords) {
+      if (matchesStrictKeyword(tLower, kw)) score += 3;
+      if (matchesStrictKeyword(cLower, kw)) score += 2;
+      if (matchesStrictKeyword(dLower, kw)) score += 1;
+    }
+    if (score >= 2) {
+      scores.set(attr, score);
+    }
   }
-  if (detected.size === 0) detected.add("山・自然");
-  return Array.from(detected);
+
+  return scores;
+}
+
+function getSortedAttributesFromScores(scoresMap) {
+  return Array.from(scoresMap.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(entry => entry[0]);
 }
 
 function getActiveSearchTokens(rawAttrQuery) {
@@ -854,7 +961,8 @@ function getActiveSearchTokens(rawAttrQuery) {
 }
 
 async function classifyPhotoWithAI(photoObj, targetAttrQuery = "") {
-  const detected = new Set(photoObj.attributes);
+  // ベーススコア（タイトル・カテゴリ・解説文）を保持
+  const scoresMap = new Map(photoObj.tagScores || []);
 
   if (aiModel && !photoObj.aiAnalyzed) {
     try {
@@ -865,12 +973,19 @@ async function classifyPhotoWithAI(photoObj, targetAttrQuery = "") {
         img.onload = res;
         img.onerror = rej;
       });
-      const predictions = await aiModel.classify(img, 8);
-      photoObj.rawPredictions = predictions.map(p => p.className.toLowerCase());
+      const predictions = await aiModel.classify(img, 5);
+      // 確信度（probability）が 18% 以上の信頼できる予測だけを採用し、ノイズ予測を切り捨てる
+      const confidentPredictions = predictions.filter(p => (p.probability || 0) >= 0.18);
+      photoObj.rawPredictions = confidentPredictions.map(p => p.className.toLowerCase());
 
-      photoObj.rawPredictions.forEach(label => {
+      confidentPredictions.forEach(pred => {
+        const label = pred.className.toLowerCase();
+        const aiWeight = pred.probability >= 0.45 ? 4 : 3;
+
         for (const [attr, keywords] of Object.entries(BASE_CATEGORY_RULES)) {
-          if (keywords.some(kw => label.includes(kw))) detected.add(attr);
+          if (keywords.some(kw => matchesStrictKeyword(label, kw))) {
+            scoresMap.set(attr, (scoresMap.get(attr) || 0) + aiWeight);
+          }
         }
       });
       photoObj.aiAnalyzed = true;
@@ -879,6 +994,9 @@ async function classifyPhotoWithAI(photoObj, targetAttrQuery = "") {
     }
   }
 
+  photoObj.tagScores = scoresMap;
+  const rankedAttrs = getSortedAttributesFromScores(scoresMap);
+
   if (targetAttrQuery) {
     const cleanAttrLabel = targetAttrQuery.trim();
     const expandedTokens = getActiveSearchTokens(cleanAttrLabel);
@@ -886,16 +1004,19 @@ async function classifyPhotoWithAI(photoObj, targetAttrQuery = "") {
       photoObj.originalTitle,
       photoObj.title,
       photoObj.categories,
+      photoObj.description || "",
       ...(photoObj.rawPredictions || []),
-      ...Array.from(detected)
+      ...rankedAttrs
     ].join(" ").toLowerCase();
 
-    if (expandedTokens.some(token => textMatchesToken(searchableCorpus, token))) {
-      detected.add(cleanAttrLabel);
+    if (expandedTokens.some(token => matchesStrictKeyword(searchableCorpus, token))) {
+      // 検索中キーワードに一致した場合は最優先で先頭に配置
+      photoObj.attributes = [cleanAttrLabel, ...rankedAttrs.filter(a => a !== cleanAttrLabel)];
+      return;
     }
   }
 
-  photoObj.attributes = Array.from(detected);
+  photoObj.attributes = rankedAttrs;
 }
 
 async function processAIQueue() {
@@ -971,7 +1092,7 @@ async function reevaluateAllPhotosForAttribute(attrQuery) {
 }
 
 // =========================================
-// データ取得（座標検索 ＋ 位置情報なし風景検索）
+// データ取得（座標検索 ＋ 位置情報なし風景検索 ＋ 詳細メタデータ取得）
 // =========================================
 function fetchWikimediaJSONP(url) {
   return new Promise((resolve, reject) => {
@@ -1012,6 +1133,11 @@ async function safeFetchWikimedia(url) {
   }
 }
 
+function stripHtmlTags(rawHtml) {
+  if (!rawHtml) return "";
+  return String(rawHtml).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function parseWikimediaPages(pages, defaultRegionLabel, placeMeta = null, fallbackCoord = null, allowNoCoord = false) {
   let addedCount = 0;
 
@@ -1033,11 +1159,17 @@ function parseWikimediaPages(pages, defaultRegionLabel, placeMeta = null, fallba
     const lon = coord ? Number(coord.lon) : (fallbackCoord ? Number(fallbackCoord.lon) : null);
     const cleanTitle = page.title.replace(/^File:/, "").replace(/\.[^/.]+$/, "");
     const catNames = (page.categories || []).map(c => c.title.replace(/^Category:/, "")).join(" ");
-    const metaLower = `${cleanTitle} ${catNames}`.toLowerCase();
+
+    const ext = info.extmetadata || {};
+    const descriptionText = stripHtmlTags(
+      `${ext.ObjectName?.value || ""} ${ext.ImageDescription?.value || ""} ${ext.Categories?.value || ""}`
+    );
+
+    const metaLower = `${cleanTitle} ${catNames} ${descriptionText}`.toLowerCase();
 
     if (placeMeta?.polygons?.length > 0 && hasExactCoord) {
       const insidePoly = isPointInGeoPolygons(lat, lon, placeMeta.polygons);
-      const titleMatch = (placeMeta.keywords || []).some(kw => metaLower.includes(kw));
+      const titleMatch = (placeMeta.keywords || []).some(kw => matchesStrictKeyword(metaLower, kw));
       if (placeMeta.isCountry ? !insidePoly : (!insidePoly && !titleMatch)) {
         return;
       }
@@ -1045,28 +1177,33 @@ function parseWikimediaPages(pages, defaultRegionLabel, placeMeta = null, fallba
 
     state.seenIds.add(page.pageid);
 
-    const initialAttrs = quickPredictAttributes(cleanTitle, catNames);
+    const tagScores = scoreMetadataAttributes(cleanTitle, catNames, descriptionText);
+    const initialAttrs = getSortedAttributesFromScores(tagScores);
+
     const photoObj = {
       id: page.pageid,
       fileName: page.title,
       originalTitle: cleanTitle,
       title: cleanTitle,
       categories: catNames,
+      description: descriptionText,
       regionTag: defaultRegionLabel,
       lat: lat,
       lon: lon,
       hasExactCoord: hasExactCoord,
       thumbUrl: displayUrl,
       fullUrl: fullUrl,
+      tagScores: tagScores,
       attributes: initialAttrs,
       rawPredictions: [],
       aiAnalyzed: false
     };
 
     if (state.attrQuery) {
-      const expanded = getActiveSearchTokens(state.attrQuery);
-      if (expanded.some(t => textMatchesToken(metaLower, t))) {
-        photoObj.attributes.push(state.attrQuery.trim());
+      const cleanAttr = state.attrQuery.trim();
+      const expanded = getActiveSearchTokens(cleanAttr);
+      if (expanded.some(t => matchesStrictKeyword(metaLower, t))) {
+        photoObj.attributes = [cleanAttr, ...photoObj.attributes.filter(a => a !== cleanAttr)];
       }
     }
 
@@ -1090,7 +1227,7 @@ async function fetchChunkAtCoord(lat, lon, regionLabel, placeMeta = null, radius
   }
 
   const clampedRadius = Math.max(1000, Math.min(10000, Math.round(radiusMeters)));
-  const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=${clampedRadius}&ggslimit=50&ggsnamespace=6&prop=imageinfo|coordinates|categories&iiprop=url&iiurlwidth=600&cllimit=12&format=json&origin=*`;
+  const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=${clampedRadius}&ggslimit=50&ggsnamespace=6&prop=imageinfo|coordinates|categories&iiprop=url|extmetadata&iiextmetadatafilter=ImageDescription|ObjectName|Categories&iiurlwidth=600&cllimit=30&format=json&origin=*`;
   const data = await safeFetchWikimedia(apiUrl);
   const pages = data.query?.pages ? Object.values(data.query.pages) : [];
   return parseWikimediaPages(pages, regionLabel, placeMeta, null, false);
@@ -1100,7 +1237,7 @@ async function fetchByTitleKeyword(keyword, regionLabel, fallbackCoord, placeMet
   const q = keyword.trim();
   if (!q) return 0;
 
-  const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&gsrlimit=40&prop=imageinfo|coordinates|categories&iiprop=url&iiurlwidth=600&cllimit=12&format=json&origin=*`;
+  const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&gsrlimit=40&prop=imageinfo|coordinates|categories&iiprop=url|extmetadata&iiextmetadatafilter=ImageDescription|ObjectName|Categories&iiurlwidth=600&cllimit=30&format=json&origin=*`;
   const data = await safeFetchWikimedia(apiUrl);
   const pages = data.query?.pages ? Object.values(data.query.pages) : [];
   return parseWikimediaPages(pages, regionLabel, placeMeta, fallbackCoord, allowNoCoord);
@@ -1115,7 +1252,7 @@ async function fetchSceneryPhotosFromCommons(lexicon, jpLabel) {
 
   await Promise.all(
     queries.map(async (q) => {
-      const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&gsrlimit=40&prop=imageinfo|coordinates|categories&iiprop=url&iiurlwidth=600&cllimit=12&format=json&origin=*`;
+      const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&gsrlimit=40&prop=imageinfo|coordinates|categories&iiprop=url|extmetadata&iiextmetadatafilter=ImageDescription|ObjectName|Categories&iiurlwidth=600&cllimit=30&format=json&origin=*`;
       const data = await safeFetchWikimedia(apiUrl);
       const pages = data.query?.pages ? Object.values(data.query.pages) : [];
       return parseWikimediaPages(pages, regionLabel, null, null, true);
@@ -1300,8 +1437,8 @@ function matchesPhotoTitleWithLocation(photo) {
   const tokens = state.locationTitleTokens;
   if (!tokens || tokens.length === 0) return false;
 
-  const titleCorpus = `${photo.originalTitle} ${photo.title} ${photo.categories}`.toLowerCase();
-  return tokens.some(tok => textMatchesToken(titleCorpus, tok));
+  const titleCorpus = `${photo.originalTitle} ${photo.title} ${photo.categories} ${photo.description || ""}`.toLowerCase();
+  return tokens.some(tok => matchesStrictKeyword(titleCorpus, tok));
 }
 
 function matchesLocationOnly(photo) {
@@ -1331,7 +1468,7 @@ function matchesLocationOnly(photo) {
 
     if (meta.isNarrow) {
       const metaLower = `${photo.originalTitle} ${photo.title} ${photo.categories} ${photo.regionTag}`.toLowerCase();
-      const hasKeyword = (meta.keywords || []).some(kw => metaLower.includes(kw));
+      const hasKeyword = (meta.keywords || []).some(kw => matchesStrictKeyword(metaLower, kw));
       const distDeg = Math.hypot(photo.lat - meta.centerLat, photo.lon - meta.centerLon);
       if (!hasKeyword && distDeg > 0.025) {
         return false;
@@ -1362,10 +1499,11 @@ function matchesAttributeOnly(photo) {
     ...(photo.rawPredictions || []),
     photo.originalTitle,
     photo.title,
-    photo.categories
+    photo.categories,
+    photo.description || ""
   ].join(" ").toLowerCase();
 
-  return expanded.some(token => textMatchesToken(corpus, token));
+  return expanded.some(token => matchesStrictKeyword(corpus, token));
 }
 
 function getMatchedPhotos() {
@@ -1401,6 +1539,7 @@ function searchByLocationTag(placeLabel) {
   const cleanPlace = (placeLabel || "").trim();
   if (!cleanPlace || cleanPlace === "世界中" || cleanPlace.startsWith("世界中の「")) return;
 
+  cancelAutoSearch();
   if (!lightbox.classList.contains("hidden")) {
     closeLightbox();
   }
@@ -1408,13 +1547,14 @@ function searchByLocationTag(placeLabel) {
   favFilterBtn.classList.remove("active");
 
   locationInput.value = cleanPlace;
-  executeSearch();
+  executeSearch({ autoScroll: true });
 }
 
 function searchByAttributeTag(tagLabel) {
   const cleanTag = (tagLabel || "").trim();
   if (!cleanTag) return;
 
+  cancelAutoSearch();
   if (!lightbox.classList.contains("hidden")) {
     closeLightbox();
   }
@@ -1422,13 +1562,9 @@ function searchByAttributeTag(tagLabel) {
   favFilterBtn.classList.remove("active");
 
   attributeInput.value = cleanTag;
-  executeSearch();
+  executeSearch({ autoScroll: true });
 }
 
-/**
- * 国名・地域名（例：「日本・東京」「フランス」）をクリック可能に描画する
- * 「・」で区切られている場合は国名部分と地域名部分をそれぞれ個別にクリック検索可能にする
- */
 function renderClickableLocation(container, regionTag, includePin = true) {
   container.innerHTML = "";
   const label = (regionTag || "").trim();
@@ -1437,7 +1573,6 @@ function renderClickableLocation(container, regionTag, includePin = true) {
     container.appendChild(document.createTextNode("📍 "));
   }
 
-  // 仮想ラベル（場所未指定時の検索ラベル）はクリック対象外
   if (!label || label === "世界中" || label.startsWith("世界中の「")) {
     container.appendChild(document.createTextNode(label));
     return;
@@ -1471,10 +1606,7 @@ function renderClickableLocation(container, regionTag, includePin = true) {
   });
 }
 
-/**
- * 属性タグ一覧をクリック可能なバッジとして描画する（一覧カード・ライトボックス共通）
- */
-function renderAttributeTagBadges(container, attributes, maxCount = null) {
+function renderAttributeTagBadges(container, attributes, maxCount = 3) {
   const list = maxCount ? (attributes || []).slice(0, maxCount) : (attributes || []);
   const sig = list.join("|");
   if (container.dataset.tagsSignature === sig) return;
@@ -1527,7 +1659,7 @@ function createPhotoCardElement(photo) {
   renderClickableLocation(locEl, photo.regionTag, true);
 
   const tagsEl = card.querySelector(".card-tags");
-  renderAttributeTagBadges(tagsEl, photo.attributes, 5);
+  renderAttributeTagBadges(tagsEl, photo.attributes, 3);
 
   card.addEventListener("click", () => {
     const currentIdx = state.currentPageItems.findIndex(p => p.id === photo.id);
@@ -1606,7 +1738,7 @@ function updateVisibleCardTags() {
     if (!photo || !photo.aiAnalyzed) return;
     const container = card.querySelector(".card-tags");
     if (container) {
-      renderAttributeTagBadges(container, photo.attributes, 5);
+      renderAttributeTagBadges(container, photo.attributes, 3);
     }
   });
 }
@@ -1663,7 +1795,7 @@ function openLightbox(index) {
     lightboxGmap.textContent = "Wikimedia Commons で詳細を見る ↗";
   }
 
-  renderAttributeTagBadges(lightboxAttrs, item.attributes, null);
+  renderAttributeTagBadges(lightboxAttrs, item.attributes, 4);
 
   const isFav = state.favorites.includes(item.id);
   lightboxFavBtn.classList.toggle("active", isFav);
@@ -1678,8 +1810,13 @@ function closeLightbox() {
   document.body.style.overflow = "";
 }
 
-async function executeSearch() {
-  hideSuggestions();
+async function executeSearch(options = {}) {
+  const { autoScroll = true, keepSuggestions = false } = options;
+
+  cancelAutoSearch();
+  if (!keepSuggestions || document.activeElement !== locationInput) {
+    hideSuggestions();
+  }
 
   const newLoc = locationInput.value.trim();
   const newAttr = attributeInput.value.trim();
@@ -1695,7 +1832,9 @@ async function executeSearch() {
     state.dynamicAttrSearchTerms = [];
   }
 
-  document.getElementById("gallery-section").scrollIntoView({ behavior: "smooth" });
+  if (autoScroll) {
+    document.getElementById("gallery-section").scrollIntoView({ behavior: "smooth" });
+  }
 
   if (newAttr !== "" && (attrChanged || locationChanged)) {
     reevaluateAllPhotosForAttribute(newAttr);
@@ -1721,25 +1860,32 @@ async function executeSearch() {
 
 document.getElementById("hero-search-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  executeSearch();
+  executeSearch({ autoScroll: true });
 });
 
 [locationInput, attributeInput].forEach(inputEl => {
   inputEl.addEventListener("compositionstart", () => {
     isComposingIME = true;
+    cancelAutoSearch();
   });
   inputEl.addEventListener("compositionend", () => {
     isComposingIME = false;
+    justFinishedComposition = true;
+    setTimeout(() => {
+      justFinishedComposition = false;
+    }, 60);
+    scheduleAutoSearch();
   });
   inputEl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !isComposingIME && activeSuggestIndex < 0) {
+    if (e.key === "Enter" && !isComposingIME && !e.isComposing && !justFinishedComposition && activeSuggestIndex < 0) {
       e.preventDefault();
-      executeSearch();
+      executeSearch({ autoScroll: true });
     }
   });
 });
 
 function resetToHome() {
+  cancelAutoSearch();
   locationInput.value = "";
   attributeInput.value = "";
   hideSuggestions();
@@ -1809,6 +1955,7 @@ applyTheme();
 favCountSpan.textContent = state.favorites.length;
 initAIModel();
 startGlobalAutoStream();
+
 // =========================================
 // Google Analytics アクセス解析の注意書き（画面右下）
 // =========================================
